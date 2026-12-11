@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   CreditCard,
+  ExternalLink,
   MapPin,
   MessageCircle,
   Minus,
@@ -15,6 +16,67 @@ import {
 import type { PackWeight } from '../data/sweets';
 import { PaymentGatewayModal, type PaymentResult } from './PaymentGatewayModal';
 
+interface OrderReceipt {
+  orderId: string;
+  customerName: string;
+  phone: string;
+  fulfillment: 'pickup' | 'delivery';
+  villageOrAddress: string;
+  slot: string;
+  items: CartItem[];
+  subtotal: number;
+  deliveryFee: number;
+  total: number;
+  paymentResult: PaymentResult;
+  timestamp: string;
+}
+
+const WHATSAPP_NUMBER = '918689000137';
+
+function buildWhatsAppReceiptUrl(receipt: OrderReceipt): string {
+  const itemLines = receipt.items
+    .map((item, idx) => {
+      const lineTotal = item.unitPrice * item.quantity;
+      const noteLine = item.note ? `\n   _${item.note}_` : '';
+      return `${idx + 1}. ${item.name} (${item.weight}) × ${item.quantity} = ₹${lineTotal}${noteLine}`;
+    })
+    .join('\n');
+
+  const statusLine =
+    receipt.paymentResult.status === 'PAID' ? '✅ PAID ONLINE' : '💵 PAY AT DELIVERY / COUNTER';
+
+  const deliveryLine =
+    receipt.fulfillment === 'pickup'
+      ? '🏪 Urlana Main Bazaar Counter Pickup'
+      : `🚚 Home Delivery: ${receipt.villageOrAddress}`;
+
+  const message = [
+    '*SARDARJI BURFI WALE · URLANA*',
+    '🧾 *PAYMENT & ORDER RECEIPT*',
+    '────────────────────',
+    `*Order ID:* ${receipt.orderId}`,
+    `*Date & Time:* ${receipt.timestamp}`,
+    `*Status:* ${statusLine}`,
+    `*Payment Method:* ${receipt.paymentResult.methodLabel}`,
+    `*Transaction Ref:* ${receipt.paymentResult.transactionId}`,
+    '────────────────────',
+    `*Customer:* ${receipt.customerName}`,
+    `*Mobile:* +91 ${receipt.phone}`,
+    `*Fulfillment:* ${deliveryLine}`,
+    `*Fresh Batch Slot:* ${receipt.slot}`,
+    '────────────────────',
+    '*Ordered Sweets:*',
+    itemLines,
+    '────────────────────',
+    `Subtotal: ₹${receipt.subtotal}`,
+    `Delivery: ${receipt.deliveryFee === 0 ? 'FREE' : `₹${receipt.deliveryFee}`}`,
+    `*Total ${receipt.paymentResult.status === 'PAID' ? 'Paid' : 'Payable'}: ₹${receipt.total}*`,
+    '────────────────────',
+    'Please confirm my fresh mithai order. Dhanyawad!',
+  ].join('\n');
+
+  return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
+}
 export interface CartItem {
   cartKey: string;
   id: string;
@@ -50,9 +112,23 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [slot, setSlot] = useState('Morning Batch (8:00 AM – 12:00 PM)');
   const [paymentMode, setPaymentMode] = useState<'online' | 'cod'>('online');
   const [orderId, setOrderId] = useState('');
-  const [orderedSummary, setOrderedSummary] = useState('');
+  const [receipt, setReceipt] = useState<OrderReceipt | null>(null);
   const [isGatewayOpen, setIsGatewayOpen] = useState(false);
-  const [paymentResult, setPaymentResult] = useState<PaymentResult | null>(null);
+  const [redirectCountdown, setRedirectCountdown] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (redirectCountdown === null || !receipt) return;
+    if (redirectCountdown <= 0) {
+      const targetUrl = buildWhatsAppReceiptUrl(receipt);
+      setRedirectCountdown(null);
+      window.location.assign(targetUrl);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setRedirectCountdown((prev) => (prev !== null ? prev - 1 : null));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [redirectCountdown, receipt]);
 
   if (!isOpen) return null;
 
@@ -61,24 +137,39 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const total = subtotal + deliveryFee;
 
   const finalizeOrder = (generatedId: string, result: PaymentResult) => {
-    const summaryLines = items
-      .map((item) => `• ${item.name} (${item.weight}) × ${item.quantity} = ₹${item.unitPrice * item.quantity}`)
-      .join('\n');
-    setOrderedSummary(summaryLines);
+    const newReceipt: OrderReceipt = {
+      orderId: generatedId,
+      customerName,
+      phone,
+      fulfillment,
+      villageOrAddress,
+      slot,
+      items: [...items],
+      subtotal,
+      deliveryFee,
+      total,
+      paymentResult: result,
+      timestamp: new Date().toLocaleString('en-IN', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }),
+    };
+
+    try {
+      sessionStorage.setItem('sbw_last_receipt', JSON.stringify(newReceipt));
+    } catch {
+      // Ignore storage errors in restricted environments
+    }
+
     setOrderId(generatedId);
-    setPaymentResult(result);
+    setReceipt(newReceipt);
     setIsGatewayOpen(false);
     setStep('confirmed');
     onClearCart();
+    setRedirectCountdown(2);
   };
 
-  const whatsappOrderHref = `https://wa.me/918689000137?text=${encodeURIComponent(
-    `Namaste Sardarji Burfi Wale (Urlana)!\nOrder ID: ${orderId}\nCustomer: ${customerName} (+91 ${phone})\nMode: ${
-      fulfillment === 'pickup' ? 'Urlana Counter Pickup' : `Delivery (${villageOrAddress})`
-    }\nSlot: ${slot}\nPayment: ${paymentResult?.methodLabel} (${paymentResult?.transactionId})\nTotal: ₹${
-      paymentResult?.paidAmount ?? total
-    }\n\nItems:\n${orderedSummary}`,
-  )}`;
+  const whatsappOrderHref = receipt ? buildWhatsAppReceiptUrl(receipt) : '#';
 
   const handleCheckoutSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -99,6 +190,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   };
 
   const resetAndClose = () => {
+    setRedirectCountdown(null);
     setStep('cart');
     setIsGatewayOpen(false);
     onClose();
@@ -125,9 +217,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           </div>
 
           <div className="drawer-body">
-            {step === 'confirmed' ? (
-              <div style={{ textAlign: 'center', padding: '1.25rem 0.5rem' }}>
-                <CheckCircle2 size={54} color="#3D6B48" style={{ margin: '0 auto 0.75rem' }} />
+            {step === 'confirmed' && receipt ? (
+              <div style={{ textAlign: 'center', padding: '1.1rem 0.5rem' }}>
+                <CheckCircle2 size={52} color="#3D6B48" style={{ margin: '0 auto 0.65rem' }} />
                 <div
                   style={{
                     display: 'inline-block',
@@ -135,64 +227,128 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     borderRadius: '999px',
                     fontSize: '0.72rem',
                     fontWeight: 700,
-                    background: paymentResult?.status === 'PAID' ? '#eaf3ec' : '#fff4d9',
-                    color: paymentResult?.status === 'PAID' ? '#3D6B48' : '#8a5200',
-                    marginBottom: '0.6rem',
+                    background: receipt.paymentResult.status === 'PAID' ? '#eaf3ec' : '#fff4d9',
+                    color: receipt.paymentResult.status === 'PAID' ? '#3D6B48' : '#8a5200',
+                    marginBottom: '0.55rem',
                   }}
                 >
-                  {paymentResult?.status === 'PAID' ? 'PAID ONLINE' : 'PAY AT DELIVERY / COUNTER'}
+                  {receipt.paymentResult.status === 'PAID' ? 'PAID ONLINE' : 'PAY AT DELIVERY / COUNTER'}
                 </div>
-                <h3 style={{ fontFamily: 'var(--font-display)', fontSize: '1.8rem', margin: '0 0 0.4rem' }}>
-                  Dhanyawad, {customerName || 'Guest'}!
+                <h3 style={{ fontFamily: 'var(--font-display)', fontSize: '1.75rem', margin: '0 0 0.35rem' }}>
+                  Dhanyawad, {receipt.customerName || 'Guest'}!
                 </h3>
-                <p style={{ color: 'var(--ink-secondary)', fontSize: '0.9rem', margin: '0 0 1.15rem' }}>
-                  Your fresh mithai order <strong>{orderId}</strong> is scheduled for{' '}
-                  {fulfillment === 'pickup'
+                <p style={{ color: 'var(--ink-secondary)', fontSize: '0.88rem', margin: '0 0 0.9rem' }}>
+                  Order <strong>{receipt.orderId}</strong> is confirmed for{' '}
+                  {receipt.fulfillment === 'pickup'
                     ? 'counter pickup at Sardarji Burfi Wale, Urlana Main Bazaar'
-                    : `local delivery to ${villageOrAddress}`}
+                    : `local delivery to ${receipt.villageOrAddress}`}
                   .
                 </p>
+
+                {redirectCountdown !== null && (
+                  <div
+                    style={{
+                      background: '#eaf3ec',
+                      border: '1px solid rgba(61, 107, 72, 0.35)',
+                      color: '#254a2e',
+                      borderRadius: '12px',
+                      padding: '0.65rem 0.85rem',
+                      fontSize: '0.8rem',
+                      marginBottom: '0.95rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '0.5rem',
+                    }}
+                  >
+                    <span>
+                      Redirecting to WhatsApp (+91 86890 00137) with receipt in <strong>{redirectCountdown}s</strong>...
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setRedirectCountdown(null)}
+                      style={{
+                        border: 'none',
+                        background: 'transparent',
+                        color: '#6B1D2F',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        fontSize: '0.76rem',
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+
                 <div
                   style={{
                     background: 'var(--bg-cream)',
                     border: '1px solid var(--border-warm)',
                     borderRadius: '14px',
-                    padding: '1rem',
+                    padding: '0.95rem',
                     textAlign: 'left',
-                    fontSize: '0.84rem',
+                    fontSize: '0.82rem',
                     display: 'grid',
                     gap: '0.35rem',
-                    marginBottom: '1.2rem',
+                    marginBottom: '1.1rem',
                   }}
                 >
                   <div>
-                    <strong>Order ID:</strong> {orderId}
+                    <strong>Order ID:</strong> {receipt.orderId}
                   </div>
                   <div>
-                    <strong>Amount:</strong> ₹{paymentResult?.paidAmount ?? total}
+                    <strong>Date &amp; Time:</strong> {receipt.timestamp}
                   </div>
                   <div>
-                    <strong>Payment Method:</strong> {paymentResult?.methodLabel}
+                    <strong>Payment Method:</strong> {receipt.paymentResult.methodLabel}
                   </div>
                   <div>
-                    <strong>Transaction Ref:</strong> {paymentResult?.transactionId}
+                    <strong>Transaction Ref:</strong> {receipt.paymentResult.transactionId}
                   </div>
                   <div>
-                    <strong>Batch Slot:</strong> {slot}
+                    <strong>Batch Slot:</strong> {receipt.slot}
                   </div>
                   <div>
-                    <strong>Contact:</strong> +91 {phone}
+                    <strong>Contact:</strong> +91 {receipt.phone}
+                  </div>
+                  <div style={{ borderTop: '1px dashed var(--border-warm)', paddingTop: '0.45rem', marginTop: '0.2rem' }}>
+                    <strong>Items Ordered:</strong>
+                    <ul style={{ margin: '0.3rem 0 0', paddingLeft: '1.1rem', display: 'grid', gap: '0.2rem' }}>
+                      {receipt.items.map((item) => (
+                        <li key={item.cartKey}>
+                          {item.name} ({item.weight}) × {item.quantity} — ₹{item.unitPrice * item.quantity}
+                          {item.note && (
+                            <div style={{ fontSize: '0.74rem', color: 'var(--maroon)' }}>{item.note}</div>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div
+                    style={{
+                      borderTop: '1px dashed var(--border-warm)',
+                      paddingTop: '0.45rem',
+                      marginTop: '0.2rem',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      fontWeight: 700,
+                      color: 'var(--maroon-dark)',
+                      fontSize: '0.92rem',
+                    }}
+                  >
+                    <span>Total {receipt.paymentResult.status === 'PAID' ? 'Paid' : 'Payable'}</span>
+                    <span>₹{receipt.total}</span>
                   </div>
                 </div>
+
                 <div style={{ display: 'grid', gap: '0.6rem' }}>
                   <a
                     href={whatsappOrderHref}
-                    target="_blank"
-                    rel="noreferrer"
                     className="btn-primary"
                     style={{ width: '100%', background: '#3D6B48', borderColor: '#3D6B48' }}
                   >
-                    <MessageCircle size={16} /> Send Order to +91 86890 00137 on WhatsApp
+                    <MessageCircle size={16} /> Open WhatsApp (+91 86890 00137) Now <ExternalLink size={14} />
                   </a>
                   <div style={{ display: 'flex', gap: '0.6rem' }}>
                     <button type="button" className="btn-secondary" onClick={() => window.print()}>
