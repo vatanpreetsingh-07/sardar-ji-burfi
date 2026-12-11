@@ -316,7 +316,10 @@ export function App() {
                 <li>Open Daily: 7:00 AM – 9:30 PM</li>
                 <li>Morning Khoya Batch: 7:30 AM Sharp</li>
                 <li style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                  <Phone size={14} /> Counter &amp; Bulk Orders: +91 98120-00000
+                  <Phone size={14} /> Counter, UPI &amp; Bulk Orders:{' '}
+                  <a href="tel:+918689000137" style={{ color: '#ffd77b', textDecoration: 'none', fontWeight: 600 }}>
+                    +91 86890 00137
+                  </a>
                 </li>
                 <li>Local Delivery: Urlana Kalan, Urlana Khurd, Madlauda &amp; nearby Panipat villages</li>
               </ul>

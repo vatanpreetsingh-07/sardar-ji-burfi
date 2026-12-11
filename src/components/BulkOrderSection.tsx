@@ -96,7 +96,7 @@ export const BulkOrderSection: React.FC = () => {
                   Bulk Inquiry Logged ({submittedRef})
                 </h4>
                 <p style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)', margin: '0 0 1rem' }}>
-                  Sardarji&apos;s counter team will call <strong>+91 {phone}</strong> shortly with custom wedding rates
+                  Sardarji&apos;s counter team (+91 86890 00137) will call <strong>+91 {phone}</strong> shortly with custom wedding rates
                   for <strong>{quantityKg}</strong> ({occasion}).
                 </p>
                 <button

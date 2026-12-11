@@ -2,10 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   Building2,
+  Check,
   CheckCircle2,
+  Copy,
   CreditCard,
   ExternalLink,
   Lock,
+  MessageCircle,
   QrCode,
   ShieldCheck,
   Smartphone,
@@ -32,8 +35,16 @@ interface PaymentGatewayModalProps {
 
 type GatewayTab = 'upi' | 'card' | 'netbanking' | 'wallet';
 
-const MERCHANT_UPI_ID = import.meta.env.VITE_MERCHANT_UPI_ID || 'sardarjiburfi.urlana@okaxis';
+const MERCHANT_PHONE_RAW = '8689000137';
+const MERCHANT_PHONE_DISPLAY = '+91 86890 00137';
+const ENV_UPI_ID = import.meta.env.VITE_MERCHANT_UPI_ID || '';
 const RAZORPAY_KEY = import.meta.env.VITE_RAZORPAY_KEY_ID || '';
+
+const UPI_APP_HANDLES = [
+  { id: 'ybl', label: 'PhonePe (@ybl)', vpa: `${MERCHANT_PHONE_RAW}@ybl` },
+  { id: 'okaxis', label: 'GPay (@okaxis)', vpa: `${MERCHANT_PHONE_RAW}@okaxis` },
+  { id: 'paytm', label: 'Paytm (@paytm)', vpa: `${MERCHANT_PHONE_RAW}@paytm` },
+] as const;
 
 const POPULAR_BANKS = [
   { id: 'sbi', name: 'State Bank of India', short: 'SBI' },
@@ -62,6 +73,8 @@ export const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
   onPaymentSuccess,
 }) => {
   const [activeTab, setActiveTab] = useState<GatewayTab>('upi');
+  const [selectedHandle, setSelectedHandle] = useState<(typeof UPI_APP_HANDLES)[number]['id']>('ybl');
+  const [copiedPhone, setCopiedPhone] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [upiId, setUpiId] = useState('');
   const [cardNumber, setCardNumber] = useState('');
@@ -73,16 +86,29 @@ export const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const activeMerchantVpa =
+    ENV_UPI_ID || UPI_APP_HANDLES.find((h) => h.id === selectedHandle)?.vpa || `${MERCHANT_PHONE_RAW}@ybl`;
+
   const upiUri = useMemo(() => {
     const params = new URLSearchParams({
-      pa: MERCHANT_UPI_ID,
+      pa: activeMerchantVpa,
       pn: 'Sardarji Burfi Wale Urlana',
       am: amount.toFixed(2),
       cu: 'INR',
       tn: `Order ${orderRef}`,
     });
     return `upi://pay?${params.toString()}`;
-  }, [amount, orderRef]);
+  }, [activeMerchantVpa, amount, orderRef]);
+
+  const handleCopyPhone = () => {
+    navigator.clipboard?.writeText(MERCHANT_PHONE_RAW);
+    setCopiedPhone(true);
+    setTimeout(() => setCopiedPhone(false), 1800);
+  };
+
+  const whatsappPaymentUrl = `https://wa.me/91${MERCHANT_PHONE_RAW}?text=${encodeURIComponent(
+    `Namaste Sardarji Burfi Wale (Urlana), I am paying ₹${amount} for Order ${orderRef} (${customerName || 'Customer'}).`,
+  )}`;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -388,6 +414,61 @@ export const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
 
                 {activeTab === 'upi' && (
                   <div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '0.6rem',
+                        background: '#fff5e4',
+                        border: '1px solid var(--border-gold)',
+                        borderRadius: '12px',
+                        padding: '0.7rem 0.9rem',
+                        marginBottom: '0.8rem',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--saffron)' }}>
+                          Direct GPay / PhonePe / Paytm Number
+                        </div>
+                        <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--maroon-dark)' }}>
+                          {MERCHANT_PHONE_DISPLAY}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        style={{ padding: '0.38rem 0.78rem', fontSize: '0.76rem' }}
+                        onClick={handleCopyPhone}
+                      >
+                        {copiedPhone ? (
+                          <>
+                            <Check size={14} color="#3D6B48" /> Copied {MERCHANT_PHONE_RAW}
+                          </>
+                        ) : (
+                          <>
+                            <Copy size={14} /> Copy {MERCHANT_PHONE_RAW}
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    {!ENV_UPI_ID && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.75rem' }}>
+                        {UPI_APP_HANDLES.map((handle) => (
+                          <button
+                            key={handle.id}
+                            type="button"
+                            className={`weight-btn ${selectedHandle === handle.id ? 'active' : ''}`}
+                            onClick={() => setSelectedHandle(handle.id)}
+                          >
+                            {handle.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
                     <div className="upi-qr-card">
                       {qrDataUrl ? (
                         <img src={qrDataUrl} alt="Scan UPI QR to pay Sardarji Burfi Wale" className="upi-qr-img" />
@@ -396,10 +477,10 @@ export const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
                       )}
                       <div>
                         <div style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--maroon-dark)' }}>
-                          Scan with any UPI App
+                          Scan QR or Pay Number {MERCHANT_PHONE_DISPLAY}
                         </div>
                         <p style={{ margin: '0.25rem 0 0.65rem', fontSize: '0.79rem', color: 'var(--ink-secondary)' }}>
-                          UPI ID: <strong>{MERCHANT_UPI_ID}</strong>
+                          UPI ID: <strong>{activeMerchantVpa}</strong>
                         </p>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
                           <a href={upiUri} className="btn-secondary" style={{ padding: '0.38rem 0.78rem', fontSize: '0.76rem' }}>
@@ -409,10 +490,19 @@ export const PaymentGatewayModal: React.FC<PaymentGatewayModalProps> = ({
                             type="button"
                             className="btn-primary"
                             style={{ padding: '0.38rem 0.85rem', fontSize: '0.76rem' }}
-                            onClick={() => completeWithSimulation('UPI QR Scan')}
+                            onClick={() => completeWithSimulation(`UPI (${MERCHANT_PHONE_DISPLAY})`)}
                           >
                             <CheckCircle2 size={14} /> I Have Paid ₹{amount}
                           </button>
+                          <a
+                            href={whatsappPaymentUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="btn-secondary"
+                            style={{ padding: '0.38rem 0.78rem', fontSize: '0.76rem' }}
+                          >
+                            <MessageCircle size={14} color="#3D6B48" /> WhatsApp Receipt
+                          </a>
                         </div>
                       </div>
                     </div>

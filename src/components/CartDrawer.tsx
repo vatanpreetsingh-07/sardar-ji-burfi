@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   CreditCard,
   MapPin,
+  MessageCircle,
   Minus,
   Plus,
   Printer,
@@ -49,6 +50,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [slot, setSlot] = useState('Morning Batch (8:00 AM – 12:00 PM)');
   const [paymentMode, setPaymentMode] = useState<'online' | 'cod'>('online');
   const [orderId, setOrderId] = useState('');
+  const [orderedSummary, setOrderedSummary] = useState('');
   const [isGatewayOpen, setIsGatewayOpen] = useState(false);
   const [paymentResult, setPaymentResult] = useState<PaymentResult | null>(null);
 
@@ -59,12 +61,24 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const total = subtotal + deliveryFee;
 
   const finalizeOrder = (generatedId: string, result: PaymentResult) => {
+    const summaryLines = items
+      .map((item) => `• ${item.name} (${item.weight}) × ${item.quantity} = ₹${item.unitPrice * item.quantity}`)
+      .join('\n');
+    setOrderedSummary(summaryLines);
     setOrderId(generatedId);
     setPaymentResult(result);
     setIsGatewayOpen(false);
     setStep('confirmed');
     onClearCart();
   };
+
+  const whatsappOrderHref = `https://wa.me/918689000137?text=${encodeURIComponent(
+    `Namaste Sardarji Burfi Wale (Urlana)!\nOrder ID: ${orderId}\nCustomer: ${customerName} (+91 ${phone})\nMode: ${
+      fulfillment === 'pickup' ? 'Urlana Counter Pickup' : `Delivery (${villageOrAddress})`
+    }\nSlot: ${slot}\nPayment: ${paymentResult?.methodLabel} (${paymentResult?.transactionId})\nTotal: ₹${
+      paymentResult?.paidAmount ?? total
+    }\n\nItems:\n${orderedSummary}`,
+  )}`;
 
   const handleCheckoutSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -170,13 +184,24 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     <strong>Contact:</strong> +91 {phone}
                   </div>
                 </div>
-                <div style={{ display: 'flex', gap: '0.6rem' }}>
-                  <button type="button" className="btn-secondary" onClick={() => window.print()}>
-                    <Printer size={15} /> Print
-                  </button>
-                  <button type="button" className="btn-primary" style={{ flex: 1 }} onClick={resetAndClose}>
-                    Continue Browsing
-                  </button>
+                <div style={{ display: 'grid', gap: '0.6rem' }}>
+                  <a
+                    href={whatsappOrderHref}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn-primary"
+                    style={{ width: '100%', background: '#3D6B48', borderColor: '#3D6B48' }}
+                  >
+                    <MessageCircle size={16} /> Send Order to +91 86890 00137 on WhatsApp
+                  </a>
+                  <div style={{ display: 'flex', gap: '0.6rem' }}>
+                    <button type="button" className="btn-secondary" onClick={() => window.print()}>
+                      <Printer size={15} /> Print
+                    </button>
+                    <button type="button" className="btn-secondary" style={{ flex: 1 }} onClick={resetAndClose}>
+                      Continue Browsing
+                    </button>
+                  </div>
                 </div>
               </div>
             ) : items.length === 0 ? (
